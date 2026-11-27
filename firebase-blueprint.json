@@ -1,0 +1,953 @@
+{
+  "entities": {
+    "PlatformAdmin": {
+      "title": "PlatformAdmin",
+      "description": "Trusted SaaS platform super-administrator identity marker.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt"]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "SaaS Monthly and Yearly subscription plans managed by the Platform Sysadmin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "monthlyPricePkr": {
+          "type": "number"
+        },
+        "yearlyPricePkr": {
+          "type": "number"
+        },
+        "maxStudents": {
+          "type": "number"
+        },
+        "maxTeachers": {
+          "type": "number"
+        },
+        "maxDepartments": {
+          "type": "number"
+        },
+        "enabledModules": {
+          "type": "array"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "name",
+        "monthlyPricePkr",
+        "yearlyPricePkr",
+        "maxStudents",
+        "maxTeachers",
+        "enabledModules",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "College": {
+      "title": "College",
+      "description": "Tenant college institution managed and approved by Platform Sysadmin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "affiliation": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Approved", "Suspended", "Rejected"]
+        },
+        "planId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "billingCycle": {
+          "type": "string",
+          "enum": ["monthly", "yearly"]
+        },
+        "subscriptionStartsAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "subscriptionEndsAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "principalName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "principalEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "enabledModules": {
+          "type": "array"
+        },
+        "roleModules": {
+          "type": "object"
+        },
+        "principalCanManageMatrix": {
+          "type": "boolean",
+          "description": "Whether Platform Sysadmin grants this college Principal permission to manage the per-role User Portal Feature & Module Matrix."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "name",
+        "status",
+        "planId",
+        "billingCycle",
+        "principalName",
+        "principalEmail",
+        "enabledModules",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user identity mapping Firebase UID to role, college, and department scope.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "sysadmin",
+            "principal",
+            "chairman",
+            "hod",
+            "deputy_chairman",
+            "deputy_hod",
+            "clerk",
+            "accountant_morning",
+            "accountant_2nd_shift",
+            "hostel_accountant",
+            "superintendent",
+            "ims_incharge",
+            "coordinator",
+            "assistant",
+            "shop_assistant",
+            "teacher",
+            "student",
+            "parent"
+          ]
+        },
+        "collegeId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "departmentId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "linkedId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "designation": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "cnic": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Approved", "Rejected", "Suspended"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "collegeId",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmailDirectoryEntry": {
+      "title": "EmailDirectoryEntry",
+      "description": "Pre-provisioned email-to-role-and-department directory enabling automatic recognition on Google Sign-In.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "pattern": "^[a-zA-Z0-9_.\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "sysadmin",
+            "principal",
+            "chairman",
+            "hod",
+            "deputy_chairman",
+            "deputy_hod",
+            "clerk",
+            "accountant_morning",
+            "accountant_2nd_shift",
+            "hostel_accountant",
+            "superintendent",
+            "ims_incharge",
+            "coordinator",
+            "assistant",
+            "shop_assistant",
+            "teacher",
+            "student",
+            "parent"
+          ]
+        },
+        "collegeId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "departmentId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "linkedId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "designation": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Approved", "Rejected", "Suspended"]
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "displayName",
+        "role",
+        "collegeId",
+        "status",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CollegeERPState": {
+      "title": "CollegeERPState",
+      "description": "Operational academic state snapshot synced for an approved college tenant.",
+      "type": "object",
+      "properties": {
+        "collegeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "data": {
+          "type": "object"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["collegeId", "data", "updatedByUid", "updatedAt"]
+    },
+    "ResetRequest": {
+      "title": "ResetRequest",
+      "description": "Principal or Department Head request to delete or factory-reset scoped college/department data, executed by Platform Sysadmin or Principal with advanced verification.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "collegeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "collegeCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "collegeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "requestedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "requestedByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "requestedByName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "requestedByRole": {
+          "type": "string",
+          "enum": ["principal", "chairman", "hod"]
+        },
+        "scopeLevel": {
+          "type": "string",
+          "enum": ["college", "department"]
+        },
+        "targetDepartmentId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "targetDepartmentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "resetMode": {
+          "type": "string",
+          "enum": ["student_only_keep_users", "custom_selective", "department_reset", "factory_reset"]
+        },
+        "selectedScopes": {
+          "type": "array"
+        },
+        "yearFilter": {
+          "type": "string",
+          "enum": ["2026", "before_2026", "all_years"]
+        },
+        "specificYear": {
+          "type": "number"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Completed", "Rejected"]
+        },
+        "sysadminNotes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "resolvedByEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "resolvedAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "collegeId",
+        "collegeCode",
+        "collegeName",
+        "requestedByUid",
+        "requestedByEmail",
+        "requestedByName",
+        "requestedByRole",
+        "scopeLevel",
+        "resetMode",
+        "selectedScopes",
+        "yearFilter",
+        "reason",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QrSession": {
+      "title": "QrSession",
+      "description": "Live classroom QR attendance session metadata synced for cross-device student scans without login.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "collegeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "courseCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "courseName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "teacherId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "teacherName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "semesterId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "sectionId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "sectionName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "className": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "programName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "departmentId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "departmentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "semesterName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "scheduledStart": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "scheduledEnd": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "actualStart": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "actualStartTime": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "gracePeriodMinutes": {
+          "type": "number"
+        },
+        "qrToken": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "qrExpiresAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "closed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "collegeId",
+        "courseId",
+        "courseCode",
+        "courseName",
+        "teacherId",
+        "teacherName",
+        "date",
+        "scheduledStart",
+        "scheduledEnd",
+        "actualStartTime",
+        "gracePeriodMinutes",
+        "qrToken",
+        "qrExpiresAt",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QrTokenLookup": {
+      "title": "QrTokenLookup",
+      "description": "Short 4-character quick code lookup document pointing to the live QrSession ID.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "collegeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "closed"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "collegeId", "sessionId", "status", "updatedAt"]
+    },
+    "QrPunch": {
+      "title": "QrPunch",
+      "description": "Device-bound student QR punch-in, punch-out, and early-out reason message synced in real time to Teacher & Chairman.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "collegeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "admissionNumber": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "studentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "fatherName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "mobile": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "deviceFingerprint": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "tokenUsed": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "arrivalTime": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "status": {
+          "type": "string",
+          "enum": ["present", "late"]
+        },
+        "lateMinutes": {
+          "type": "number"
+        },
+        "exitTime": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "outDeviceFingerprint": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "isEarlyOut": {
+          "type": "boolean"
+        },
+        "earlyOutReason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "earlyOutStatus": {
+          "type": "string",
+          "enum": ["none", "with_teacher", "with_chairman", "approved", "rejected"]
+        },
+        "teacherRemarks": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "chairmanRemarks": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "collegeId",
+        "sessionId",
+        "studentId",
+        "admissionNumber",
+        "studentName",
+        "deviceFingerprint",
+        "arrivalTime",
+        "status",
+        "lateMinutes",
+        "exitTime",
+        "isEarlyOut",
+        "earlyOutStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QrStudentIndex": {
+      "title": "QrStudentIndex",
+      "description": "Non-PII verification index mapping normalized roll/admission keys to student department, semester, section, and standing for QR scan eligibility checks.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "collegeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "studentId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "admissionNumber": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "classNumber": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "nameNormalized": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "fatherNormalized": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "studentDisplayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "departmentId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "departmentName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "semesterId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "semesterName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "sectionId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "sectionName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Cancelled", "StruckOff", "Graduated", "PassedOut"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "collegeId",
+        "studentId",
+        "admissionNumber",
+        "nameNormalized",
+        "studentDisplayName",
+        "status",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/platform_admins/{uid}": {
+      "schema": { "$ref": "#/entities/PlatformAdmin" },
+      "description": "Trusted SaaS super-admin records."
+    },
+    "/plans/{planId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPlan" },
+      "description": "Monthly and yearly subscription plans managed by Platform Sysadmin."
+    },
+    "/colleges/{collegeId}": {
+      "schema": { "$ref": "#/entities/College" },
+      "description": "Multi-college tenants, approval statuses, subscription cycles, and role module availability matrices."
+    },
+    "/colleges/{collegeId}/erp_data/{docId}": {
+      "schema": { "$ref": "#/entities/CollegeERPState" },
+      "description": "Synchronized college ERP operational records scoped strictly per college."
+    },
+    "/colleges/{collegeId}/qr_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/QrSession" },
+      "description": "Live classroom QR session metadata readable by exact session ID for device-secured attendance."
+    },
+    "/colleges/{collegeId}/qr_tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/QrTokenLookup" },
+      "description": "Short quick-code lookup resolving 4-character tokens to live session IDs."
+    },
+    "/colleges/{collegeId}/qr_sessions/{sessionId}/punches/{punchId}": {
+      "schema": { "$ref": "#/entities/QrPunch" },
+      "description": "Real-time student QR punch-in, punch-out, and early-out reason messages."
+    },
+    "/colleges/{collegeId}/qr_student_index/{lookupId}": {
+      "schema": { "$ref": "#/entities/QrStudentIndex" },
+      "description": "Non-PII exact-lookup verification index validating registered students and department/semester/section enrollment during QR scan."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Verified Firebase user profile mapping UID to role, collegeId, and departmentId."
+    },
+    "/email_directory/{emailKey}": {
+      "schema": { "$ref": "#/entities/EmailDirectoryEntry" },
+      "description": "Pre-assigned email directory for automatic role/college/department detection upon Google Sign-In."
+    },
+    "/reset_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ResetRequest" },
+      "description": "Data deletion and factory reset requests submitted by Principals and Department Heads with reason, scope, and year filtering."
+    }
+  }
+}

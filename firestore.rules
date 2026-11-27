@@ -1,0 +1,798 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------------------------------------------------------
+    // Global Safety Net
+    // ---------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Primitive Helpers (Zero-Trust & Path Hardening)
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(id) {
+      return id is string && id.size() >= 3 && id.size() <= 180 && id.matches('^[a-zA-Z0-9_.@+\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isBootstrapOwnerEmail() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'sohailsameer0@gmail.com';
+    }
+
+    function isSysAdmin() {
+      return isBootstrapOwnerEmail();
+    }
+
+    function isValidRole(role) {
+      return role in [
+        'sysadmin',
+        'principal',
+        'chairman',
+        'hod',
+        'deputy_chairman',
+        'deputy_hod',
+        'clerk',
+        'accountant_morning',
+        'accountant_2nd_shift',
+        'hostel_accountant',
+        'superintendent',
+        'ims_incharge',
+        'coordinator',
+        'assistant',
+        'shop_assistant',
+        'teacher',
+        'student',
+        'parent'
+      ];
+    }
+
+    function isPrincipalManagedRole(role) {
+      return role in [
+        'chairman',
+        'hod',
+        'deputy_chairman',
+        'deputy_hod',
+        'clerk',
+        'accountant_morning',
+        'accountant_2nd_shift',
+        'hostel_accountant',
+        'superintendent',
+        'ims_incharge'
+      ];
+    }
+
+    function isDeptManagedRole(role) {
+      return role in [
+        'coordinator',
+        'assistant',
+        'shop_assistant',
+        'teacher',
+        'student',
+        'parent'
+      ];
+    }
+
+    function isCollegePrincipal(collegeId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.collegeId == collegeId
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'Approved'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'principal';
+    }
+
+    function isDeptHead(collegeId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.collegeId == collegeId
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'Approved'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['chairman', 'hod'];
+    }
+
+    function isCollegeExecutive(collegeId) {
+      return isCollegePrincipal(collegeId) || isDeptHead(collegeId);
+    }
+
+    function isApprovedCollegeMember(collegeId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.collegeId == collegeId
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'Approved'
+        && exists(/databases/$(database)/documents/colleges/$(collegeId))
+        && get(/databases/$(database)/documents/colleges/$(collegeId)).data.status == 'Approved';
+    }
+
+    function hasMatchingApprovedDirectoryEntry() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && exists(/databases/$(database)/documents/email_directory/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/email_directory/$(request.auth.token.email.lower())).data.email.lower() == request.auth.token.email.lower()
+        && get(/databases/$(database)/documents/email_directory/$(request.auth.token.email.lower())).data.status == 'Approved'
+        && incoming().role == get(/databases/$(database)/documents/email_directory/$(request.auth.token.email.lower())).data.role
+        && incoming().collegeId == get(/databases/$(database)/documents/email_directory/$(request.auth.token.email.lower())).data.collegeId
+        && incoming().status == 'Approved';
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidPlatformAdmin(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt'])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlan(data, planId) {
+      return data.keys().hasAll([
+          'id', 'code', 'name', 'monthlyPricePkr', 'yearlyPricePkr',
+          'maxStudents', 'maxTeachers', 'enabledModules', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'name', 'description', 'monthlyPricePkr', 'yearlyPricePkr',
+          'maxStudents', 'maxTeachers', 'maxDepartments', 'enabledModules', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == planId && isValidId(data.id)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 32
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && data.monthlyPricePkr is number && data.monthlyPricePkr >= 0
+        && data.yearlyPricePkr is number && data.yearlyPricePkr >= 0
+        && data.maxStudents is number && data.maxStudents >= 0
+        && data.maxTeachers is number && data.maxTeachers >= 0
+        && (!('maxDepartments' in data) || (data.maxDepartments is number && data.maxDepartments >= 0))
+        && data.enabledModules is list && data.enabledModules.size() >= 1 && data.enabledModules.size() <= 25
+        && data.enabledModules[0] is string
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollege(data, collegeId) {
+      return data.keys().hasAll([
+          'id', 'code', 'name', 'status', 'planId', 'billingCycle',
+          'principalName', 'principalEmail', 'enabledModules', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'name', 'city', 'affiliation', 'email', 'phone',
+          'status', 'planId', 'billingCycle', 'subscriptionStartsAt', 'subscriptionEndsAt',
+          'principalName', 'principalEmail', 'enabledModules', 'roleModules',
+          'principalCanManageMatrix', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == collegeId && isValidId(data.id)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 32
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && (!('affiliation' in data) || (data.affiliation is string && data.affiliation.size() <= 160))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && data.status in ['Pending', 'Approved', 'Suspended', 'Rejected']
+        && data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 64
+        && data.billingCycle in ['monthly', 'yearly']
+        && (!('subscriptionStartsAt' in data) || (data.subscriptionStartsAt is string && data.subscriptionStartsAt.size() <= 64))
+        && (!('subscriptionEndsAt' in data) || (data.subscriptionEndsAt is string && data.subscriptionEndsAt.size() <= 64))
+        && data.principalName is string && data.principalName.size() >= 2 && data.principalName.size() <= 120
+        && data.principalEmail is string && data.principalEmail.size() >= 3 && data.principalEmail.size() <= 160
+        && data.enabledModules is list && data.enabledModules.size() >= 1 && data.enabledModules.size() <= 25
+        && data.enabledModules[0] is string
+        && (!('roleModules' in data) || data.roleModules is map)
+        && (!('principalCanManageMatrix' in data) || data.principalCanManageMatrix is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'collegeId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoUrl', 'role', 'collegeId',
+          'programId', 'departmentId', 'linkedId', 'designation', 'cnic',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && isValidRole(data.role)
+        && data.collegeId is string && data.collegeId.size() <= 64
+        && (!('programId' in data) || (data.programId is string && data.programId.size() <= 64))
+        && (!('departmentId' in data) || (data.departmentId is string && data.departmentId.size() <= 64))
+        && (!('linkedId' in data) || (data.linkedId is string && data.linkedId.size() <= 64))
+        && (!('designation' in data) || (data.designation is string && data.designation.size() <= 100))
+        && (!('cnic' in data) || (data.cnic is string && data.cnic.size() <= 30))
+        && data.status in ['Pending', 'Approved', 'Rejected', 'Suspended']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmailDirectoryEntry(data, emailKey) {
+      return data.keys().hasAll([
+          'id', 'email', 'displayName', 'role', 'collegeId', 'status', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'email', 'displayName', 'role', 'collegeId',
+          'programId', 'departmentId', 'linkedId', 'designation',
+          'status', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == emailKey && isValidEmailKey(data.id)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isValidRole(data.role)
+        && data.collegeId is string && data.collegeId.size() <= 64
+        && (!('programId' in data) || (data.programId is string && data.programId.size() <= 64))
+        && (!('departmentId' in data) || (data.departmentId is string && data.departmentId.size() <= 64))
+        && (!('linkedId' in data) || (data.linkedId is string && data.linkedId.size() <= 64))
+        && (!('designation' in data) || (data.designation is string && data.designation.size() <= 100))
+        && data.status in ['Pending', 'Approved', 'Rejected', 'Suspended']
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollegeERPState(data, collegeId) {
+      return data.keys().hasAll(['collegeId', 'data', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['collegeId', 'data', 'updatedByUid', 'updatedAt'])
+        && data.collegeId is string && data.collegeId == collegeId && isValidId(data.collegeId)
+        && data.data is map
+        && data.updatedByUid is string && data.updatedByUid == request.auth.uid
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResetRequest(data, requestId) {
+      return data.keys().hasAll([
+          'id', 'collegeId', 'collegeCode', 'collegeName',
+          'requestedByUid', 'requestedByEmail', 'requestedByName', 'requestedByRole',
+          'scopeLevel', 'resetMode', 'selectedScopes', 'yearFilter',
+          'reason', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'collegeId', 'collegeCode', 'collegeName',
+          'requestedByUid', 'requestedByEmail', 'requestedByName', 'requestedByRole',
+          'scopeLevel', 'targetDepartmentId', 'targetDepartmentName',
+          'resetMode', 'selectedScopes', 'yearFilter', 'specificYear',
+          'reason', 'message', 'status', 'sysadminNotes', 'resolvedByEmail', 'resolvedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == requestId && isValidId(data.id)
+        && data.collegeId is string && data.collegeId.size() >= 1 && data.collegeId.size() <= 64
+        && data.collegeCode is string && data.collegeCode.size() >= 1 && data.collegeCode.size() <= 32
+        && data.collegeName is string && data.collegeName.size() >= 1 && data.collegeName.size() <= 160
+        && data.requestedByUid is string && isValidId(data.requestedByUid)
+        && data.requestedByEmail is string && data.requestedByEmail.size() >= 3 && data.requestedByEmail.size() <= 160
+        && data.requestedByName is string && data.requestedByName.size() >= 1 && data.requestedByName.size() <= 120
+        && data.requestedByRole in ['principal', 'chairman', 'hod']
+        && data.scopeLevel in ['college', 'department']
+        && (!('targetDepartmentId' in data) || (data.targetDepartmentId is string && data.targetDepartmentId.size() <= 64))
+        && (!('targetDepartmentName' in data) || (data.targetDepartmentName is string && data.targetDepartmentName.size() <= 120))
+        && data.resetMode in ['student_only_keep_users', 'custom_selective', 'department_reset', 'factory_reset']
+        && data.selectedScopes is list && data.selectedScopes.size() >= 1 && data.selectedScopes.size() <= 10
+        && data.selectedScopes[0] is string
+        && data.selectedScopes.hasOnly([
+          'students', 'attendance_fines', 'academics', 'accounts_finance',
+          'ims_records', 'users_roles', 'department_only', 'factory_full'
+        ])
+        && data.yearFilter in ['2026', 'before_2026', 'all_years']
+        && (!('specificYear' in data) || (data.specificYear is number && data.specificYear >= 2000 && data.specificYear <= 2100))
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 300
+        && (!('message' in data) || (data.message is string && data.message.size() <= 1000))
+        && data.status in ['Pending', 'Completed', 'Rejected']
+        && (!('sysadminNotes' in data) || (data.sysadminNotes is string && data.sysadminNotes.size() <= 500))
+        && (!('resolvedByEmail' in data) || (data.resolvedByEmail is string && data.resolvedByEmail.size() <= 160))
+        && (!('resolvedAt' in data) || (data.resolvedAt is string && data.resolvedAt.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQrSession(data, collegeId, sessionId) {
+      return data.keys().hasAll([
+          'id', 'collegeId', 'courseId', 'courseCode', 'courseName',
+          'teacherId', 'teacherName', 'date', 'scheduledStart', 'scheduledEnd',
+          'actualStartTime', 'gracePeriodMinutes', 'qrToken', 'qrExpiresAt',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'collegeId', 'courseId', 'courseCode', 'courseName',
+          'teacherId', 'teacherName', 'semesterId', 'semesterName', 'sectionId', 'sectionName',
+          'className', 'programId', 'programName', 'departmentId', 'departmentName',
+          'date', 'scheduledStart', 'scheduledEnd', 'actualStart', 'actualStartTime',
+          'gracePeriodMinutes', 'qrToken', 'qrExpiresAt', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == sessionId && isValidId(data.id)
+        && data.collegeId is string && data.collegeId == collegeId && isValidId(data.collegeId)
+        && data.courseId is string && data.courseId.size() >= 1 && data.courseId.size() <= 64
+        && data.courseCode is string && data.courseCode.size() >= 1 && data.courseCode.size() <= 32
+        && data.courseName is string && data.courseName.size() >= 1 && data.courseName.size() <= 120
+        && data.teacherId is string && data.teacherId.size() >= 1 && data.teacherId.size() <= 64
+        && data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 120
+        && (!('semesterId' in data) || (data.semesterId is string && data.semesterId.size() <= 64))
+        && (!('semesterName' in data) || (data.semesterName is string && data.semesterName.size() <= 64))
+        && (!('sectionId' in data) || (data.sectionId is string && data.sectionId.size() <= 64))
+        && (!('sectionName' in data) || (data.sectionName is string && data.sectionName.size() <= 40))
+        && (!('className' in data) || (data.className is string && data.className.size() <= 80))
+        && (!('programId' in data) || (data.programId is string && data.programId.size() <= 64))
+        && (!('programName' in data) || (data.programName is string && data.programName.size() <= 120))
+        && (!('departmentId' in data) || (data.departmentId is string && data.departmentId.size() <= 64))
+        && (!('departmentName' in data) || (data.departmentName is string && data.departmentName.size() <= 120))
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && data.scheduledStart is string && data.scheduledStart.size() >= 4 && data.scheduledStart.size() <= 16
+        && data.scheduledEnd is string && data.scheduledEnd.size() >= 4 && data.scheduledEnd.size() <= 16
+        && (!('actualStart' in data) || (data.actualStart is string && data.actualStart.size() <= 40))
+        && data.actualStartTime is string && data.actualStartTime.size() >= 4 && data.actualStartTime.size() <= 16
+        && data.gracePeriodMinutes is number && data.gracePeriodMinutes >= 0 && data.gracePeriodMinutes <= 180
+        && data.qrToken is string && data.qrToken.size() >= 3 && data.qrToken.size() <= 24
+        && data.qrExpiresAt is string && data.qrExpiresAt.size() >= 8 && data.qrExpiresAt.size() <= 40
+        && data.status in ['open', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQrTokenLookup(data, collegeId, tokenId) {
+      return data.keys().hasAll(['id', 'collegeId', 'sessionId', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'collegeId', 'sessionId', 'status', 'updatedAt'])
+        && data.id is string && data.id == tokenId && isValidId(data.id)
+        && data.collegeId is string && data.collegeId == collegeId && isValidId(data.collegeId)
+        && data.sessionId is string && isValidId(data.sessionId)
+        && data.status in ['open', 'closed']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQrPunch(data, collegeId, sessionId, punchId) {
+      return data.keys().hasAll([
+          'id', 'collegeId', 'sessionId', 'studentId', 'admissionNumber',
+          'studentName', 'deviceFingerprint', 'arrivalTime', 'status',
+          'lateMinutes', 'exitTime', 'isEarlyOut', 'earlyOutStatus',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'collegeId', 'sessionId', 'studentId', 'admissionNumber',
+          'studentName', 'fatherName', 'mobile', 'deviceFingerprint', 'tokenUsed',
+          'arrivalTime', 'status', 'lateMinutes', 'exitTime', 'outDeviceFingerprint',
+          'isEarlyOut', 'earlyOutReason', 'earlyOutStatus', 'teacherRemarks', 'chairmanRemarks',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == punchId && isValidId(data.id)
+        && data.collegeId is string && data.collegeId == collegeId && isValidId(data.collegeId)
+        && data.sessionId is string && data.sessionId == sessionId && isValidId(data.sessionId)
+        && data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128
+        && data.admissionNumber is string && data.admissionNumber.size() >= 1 && data.admissionNumber.size() <= 64
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 120
+        && (!('fatherName' in data) || (data.fatherName is string && data.fatherName.size() <= 120))
+        && (!('mobile' in data) || (data.mobile is string && data.mobile.size() <= 32))
+        && data.deviceFingerprint is string && data.deviceFingerprint.size() >= 4 && data.deviceFingerprint.size() <= 100
+        && (!('tokenUsed' in data) || (data.tokenUsed is string && data.tokenUsed.size() <= 24))
+        && data.arrivalTime is string && data.arrivalTime.size() >= 4 && data.arrivalTime.size() <= 16
+        && data.status in ['present', 'late']
+        && data.lateMinutes is number && data.lateMinutes >= 0 && data.lateMinutes <= 600
+        && data.exitTime is string && data.exitTime.size() <= 16
+        && (!('outDeviceFingerprint' in data) || (data.outDeviceFingerprint is string && data.outDeviceFingerprint.size() <= 100))
+        && data.isEarlyOut is bool
+        && (!('earlyOutReason' in data) || (data.earlyOutReason is string && data.earlyOutReason.size() <= 500))
+        && data.earlyOutStatus in ['none', 'with_teacher', 'with_chairman', 'approved', 'rejected']
+        && (!('teacherRemarks' in data) || (data.teacherRemarks is string && data.teacherRemarks.size() <= 300))
+        && (!('chairmanRemarks' in data) || (data.chairmanRemarks is string && data.chairmanRemarks.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQrStudentIndex(data, collegeId, lookupId) {
+      return data.keys().hasAll([
+          'id', 'collegeId', 'studentId', 'admissionNumber',
+          'nameNormalized', 'studentDisplayName', 'status', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'collegeId', 'studentId', 'admissionNumber', 'classNumber',
+          'nameNormalized', 'fatherNormalized', 'studentDisplayName',
+          'programId', 'departmentId', 'departmentName',
+          'semesterId', 'semesterName', 'sectionId', 'sectionName',
+          'status', 'updatedAt'
+        ])
+        && data.id is string && data.id == lookupId && isValidId(data.id) && data.id.size() <= 64
+        && data.collegeId is string && data.collegeId == collegeId && isValidId(data.collegeId) && data.collegeId.size() <= 64
+        && data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 64
+        && data.admissionNumber is string && data.admissionNumber.size() >= 1 && data.admissionNumber.size() <= 64
+        && (!('classNumber' in data) || (data.classNumber is string && data.classNumber.size() <= 64))
+        && data.nameNormalized is string && data.nameNormalized.size() >= 1 && data.nameNormalized.size() <= 120
+        && (!('fatherNormalized' in data) || (data.fatherNormalized is string && data.fatherNormalized.size() <= 120))
+        && data.studentDisplayName is string && data.studentDisplayName.size() >= 1 && data.studentDisplayName.size() <= 120
+        && (!('programId' in data) || (data.programId is string && data.programId.size() <= 64))
+        && (!('departmentId' in data) || (data.departmentId is string && data.departmentId.size() <= 64))
+        && (!('departmentName' in data) || (data.departmentName is string && data.departmentName.size() <= 120))
+        && (!('semesterId' in data) || (data.semesterId is string && data.semesterId.size() <= 64))
+        && (!('semesterName' in data) || (data.semesterName is string && data.semesterName.size() <= 64))
+        && (!('sectionId' in data) || (data.sectionId is string && data.sectionId.size() <= 64))
+        && (!('sectionName' in data) || (data.sectionName is string && data.sectionName.size() <= 40))
+        && data.status in ['Active', 'Cancelled', 'StruckOff', 'Graduated', 'PassedOut']
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Collection Rules
+    // ---------------------------------------------------------
+    match /platform_admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isSysAdmin());
+      allow list: if isBootstrapOwnerEmail();
+      allow create: if isValidId(uid)
+        && isValidPlatformAdmin(incoming(), uid)
+        && incoming().createdAt == request.time
+        && ((isBootstrapOwnerEmail() && uid == request.auth.uid) || isSysAdmin());
+      allow update: if isValidId(uid) && isSysAdmin() && isValidPlatformAdmin(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(uid) && isSysAdmin() && uid != request.auth.uid;
+    }
+
+    match /plans/{planId} {
+      allow get: if isValidId(planId) && (isSysAdmin() || (isSignedIn() && existing().active == true));
+      allow list: if isBootstrapOwnerEmail() || (isSignedIn() && resource.data.active == true);
+      allow create: if isValidId(planId)
+        && isSysAdmin()
+        && isValidPlan(incoming(), planId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(planId)
+        && isSysAdmin()
+        && isValidPlan(incoming(), planId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(planId) && isSysAdmin();
+    }
+
+    match /colleges/{collegeId} {
+      allow get: if isValidId(collegeId) && (
+        isSysAdmin()
+        || (isSignedIn() && existing().status == 'Approved')
+        || (isVerifiedUser() && existing().principalEmail.lower() == request.auth.token.email.lower())
+      );
+      allow list: if isBootstrapOwnerEmail() || (
+        isSignedIn() && (
+          resource.data.status == 'Approved'
+          || (isVerifiedUser() && resource.data.principalEmail.lower() == request.auth.token.email.lower())
+        )
+      );
+      allow create: if isValidId(collegeId)
+        && isValidCollege(incoming(), collegeId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSysAdmin()
+          || (
+            isVerifiedUser()
+            && incoming().status == 'Pending'
+            && incoming().principalEmail.lower() == request.auth.token.email.lower()
+          )
+        );
+      allow update: if isValidId(collegeId)
+        && isValidCollege(incoming(), collegeId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSysAdmin()
+          || (
+            isCollegeExecutive(collegeId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'city', 'affiliation', 'email', 'phone', 'updatedAt'])
+          )
+          || (
+            isCollegePrincipal(collegeId)
+            && existing().principalCanManageMatrix == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['roleModules', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(collegeId) && isSysAdmin();
+
+      match /erp_data/{docId} {
+        allow get: if isValidId(collegeId) && isValidId(docId) && (isSysAdmin() || isApprovedCollegeMember(collegeId));
+        allow list: if false;
+        allow create: if isValidId(collegeId) && isValidId(docId)
+          && isValidCollegeERPState(incoming(), collegeId)
+          && incoming().updatedAt == request.time
+          && (isSysAdmin() || isApprovedCollegeMember(collegeId));
+        allow update: if isValidId(collegeId) && isValidId(docId)
+          && isValidCollegeERPState(incoming(), collegeId)
+          && incoming().collegeId == existing().collegeId
+          && incoming().updatedAt == request.time
+          && (isSysAdmin() || isApprovedCollegeMember(collegeId));
+        allow delete: if isValidId(collegeId) && isValidId(docId) && isSysAdmin();
+      }
+
+      match /qr_tokens/{tokenId} {
+        allow get: if isValidId(collegeId) && isValidId(tokenId);
+        allow list: if false;
+        allow create: if isValidId(collegeId) && isValidId(tokenId)
+          && isValidQrTokenLookup(incoming(), collegeId, tokenId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(collegeId) && isValidId(tokenId)
+          && isValidQrTokenLookup(incoming(), collegeId, tokenId)
+          && incoming().id == existing().id
+          && incoming().collegeId == existing().collegeId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['sessionId', 'status', 'updatedAt']);
+        allow delete: if isValidId(collegeId) && isValidId(tokenId) && isSysAdmin();
+      }
+
+      match /qr_student_index/{lookupId} {
+        allow get: if isValidId(collegeId) && isValidId(lookupId);
+        allow list: if isSysAdmin() || isApprovedCollegeMember(collegeId);
+        allow create: if isValidId(collegeId) && isValidId(lookupId)
+          && isValidQrStudentIndex(incoming(), collegeId, lookupId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(collegeId) && isValidId(lookupId)
+          && isValidQrStudentIndex(incoming(), collegeId, lookupId)
+          && incoming().id == existing().id
+          && incoming().collegeId == existing().collegeId
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(collegeId) && isValidId(lookupId) && (isSysAdmin() || isCollegeExecutive(collegeId));
+      }
+
+      match /qr_sessions/{sessionId} {
+        allow get: if isValidId(collegeId) && isValidId(sessionId);
+        allow list: if isSysAdmin() || isApprovedCollegeMember(collegeId);
+        allow create: if isValidId(collegeId) && isValidId(sessionId)
+          && isValidQrSession(incoming(), collegeId, sessionId)
+          && incoming().status == 'open'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(collegeId) && isValidId(sessionId)
+          && isValidQrSession(incoming(), collegeId, sessionId)
+          && incoming().id == existing().id
+          && incoming().collegeId == existing().collegeId
+          && incoming().courseId == existing().courseId
+          && incoming().teacherId == existing().teacherId
+          && incoming().date == existing().date
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isSysAdmin()
+            || isApprovedCollegeMember(collegeId)
+            || (existing().status == 'open' && incoming().diff(existing()).affectedKeys().hasOnly(['qrToken', 'qrExpiresAt', 'updatedAt']))
+            || (incoming().status == 'closed' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          );
+        allow delete: if isValidId(collegeId) && isValidId(sessionId) && isSysAdmin();
+
+        match /punches/{punchId} {
+          allow get: if isValidId(collegeId) && isValidId(sessionId) && isValidId(punchId);
+          allow list: if isValidId(collegeId) && isValidId(sessionId)
+            && resource.data.collegeId == collegeId
+            && resource.data.sessionId == sessionId;
+          allow create: if isValidId(collegeId) && isValidId(sessionId) && isValidId(punchId)
+            && isValidQrPunch(incoming(), collegeId, sessionId, punchId)
+            && exists(/databases/$(database)/documents/colleges/$(collegeId)/qr_sessions/$(sessionId))
+            && get(/databases/$(database)/documents/colleges/$(collegeId)/qr_sessions/$(sessionId)).data.status == 'open'
+            && incoming().exitTime == ''
+            && incoming().isEarlyOut == false
+            && incoming().earlyOutStatus == 'none'
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time;
+          allow update: if isValidId(collegeId) && isValidId(sessionId) && isValidId(punchId)
+            && isValidQrPunch(incoming(), collegeId, sessionId, punchId)
+            && incoming().id == existing().id
+            && incoming().collegeId == existing().collegeId
+            && incoming().sessionId == existing().sessionId
+            && incoming().deviceFingerprint == existing().deviceFingerprint
+            && incoming().admissionNumber == existing().admissionNumber
+            && incoming().studentName == existing().studentName
+            && incoming().arrivalTime == existing().arrivalTime
+            && incoming().status == existing().status
+            && incoming().lateMinutes == existing().lateMinutes
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+              isSysAdmin()
+              || (
+                existing().exitTime == ''
+                && incoming().exitTime != ''
+                && incoming().outDeviceFingerprint == existing().deviceFingerprint
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'exitTime', 'outDeviceFingerprint', 'isEarlyOut', 'earlyOutReason', 'earlyOutStatus', 'updatedAt'
+                ])
+              )
+              || (
+                existing().earlyOutStatus != 'approved'
+                && existing().earlyOutStatus != 'rejected'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'earlyOutStatus', 'teacherRemarks', 'chairmanRemarks', 'updatedAt'
+                ])
+              )
+            );
+          allow delete: if isValidId(collegeId) && isValidId(sessionId) && isValidId(punchId) && isSysAdmin();
+        }
+      }
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (
+        isOwner(uid)
+        || isSysAdmin()
+        || (isVerifiedUser() && existing().collegeId != '' && isCollegeExecutive(existing().collegeId))
+      );
+      allow list: if isBootstrapOwnerEmail() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSysAdmin()
+          || (
+            isOwner(uid)
+            && incoming().email.lower() == request.auth.token.email.lower()
+            && (
+              (isBootstrapOwnerEmail() && incoming().role == 'sysadmin' && incoming().status == 'Approved')
+              || hasMatchingApprovedDirectoryEntry()
+              || (
+                incoming().role != 'sysadmin'
+                && incoming().status == 'Pending'
+              )
+            )
+          )
+        );
+      allow update: if isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSysAdmin()
+          || (
+            isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'cnic', 'updatedAt'])
+          )
+          || (
+            existing().collegeId != ''
+            && incoming().role != 'sysadmin'
+            && incoming().role != 'principal'
+            && incoming().collegeId == existing().collegeId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'programId', 'departmentId', 'linkedId', 'designation', 'status', 'updatedAt'])
+            && (
+              (isCollegePrincipal(existing().collegeId) && isPrincipalManagedRole(incoming().role))
+              || (isDeptHead(existing().collegeId) && isDeptManagedRole(incoming().role))
+            )
+          )
+        );
+      allow delete: if isValidId(uid) && isSysAdmin() && uid != request.auth.uid;
+    }
+
+    match /email_directory/{emailKey} {
+      allow get: if isValidEmailKey(emailKey) && (
+        isSysAdmin()
+        || (isVerifiedUser() && existing().email.lower() == request.auth.token.email.lower())
+        || (isVerifiedUser() && existing().collegeId != '' && isCollegeExecutive(existing().collegeId))
+      );
+      allow list: if isBootstrapOwnerEmail() || (
+        isVerifiedUser() && (
+          resource.data.email.lower() == request.auth.token.email.lower()
+          || resource.data.createdByUid == request.auth.uid
+        )
+      );
+      allow create: if isValidEmailKey(emailKey)
+        && isValidEmailDirectoryEntry(incoming(), emailKey)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSysAdmin()
+          || (
+            incoming().collegeId != ''
+            && incoming().role != 'sysadmin'
+            && incoming().role != 'principal'
+            && (
+              (isCollegePrincipal(incoming().collegeId) && isPrincipalManagedRole(incoming().role))
+              || (isDeptHead(incoming().collegeId) && isDeptManagedRole(incoming().role))
+            )
+          )
+        );
+      allow update: if isValidEmailKey(emailKey)
+        && isValidEmailDirectoryEntry(incoming(), emailKey)
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSysAdmin()
+          || (
+            existing().collegeId != ''
+            && incoming().collegeId == existing().collegeId
+            && incoming().role != 'sysadmin'
+            && incoming().role != 'principal'
+            && (
+              (isCollegePrincipal(existing().collegeId) && isPrincipalManagedRole(incoming().role))
+              || (isDeptHead(existing().collegeId) && isDeptManagedRole(incoming().role))
+            )
+          )
+        );
+      allow delete: if isValidEmailKey(emailKey) && (
+        isSysAdmin()
+        || (
+          existing().collegeId != ''
+          && existing().role != 'principal'
+          && existing().role != 'sysadmin'
+          && (
+            (isCollegePrincipal(existing().collegeId) && isPrincipalManagedRole(existing().role))
+            || (isDeptHead(existing().collegeId) && isDeptManagedRole(existing().role))
+          )
+        )
+      );
+    }
+
+    match /reset_requests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isSysAdmin()
+        || (
+          isVerifiedUser() && (
+            existing().requestedByUid == request.auth.uid
+            || isCollegePrincipal(existing().collegeId)
+          )
+        )
+      );
+      allow list: if isBootstrapOwnerEmail() || (
+        isVerifiedUser() && (
+          resource.data.requestedByUid == request.auth.uid
+          || (
+            exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'Approved'
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'principal'
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.collegeId == resource.data.collegeId
+          )
+        )
+      );
+      allow create: if isValidId(requestId)
+        && isVerifiedUser()
+        && isValidResetRequest(incoming(), requestId)
+        && incoming().requestedByUid == request.auth.uid
+        && incoming().status == 'Pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().scopeLevel == 'college' && isCollegePrincipal(incoming().collegeId))
+          || (incoming().scopeLevel == 'department' && isCollegeExecutive(incoming().collegeId))
+        );
+      allow update: if isValidId(requestId)
+        && isValidResetRequest(incoming(), requestId)
+        && incoming().id == existing().id
+        && incoming().collegeId == existing().collegeId
+        && incoming().requestedByUid == existing().requestedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSysAdmin()
+          || (
+            existing().scopeLevel == 'department'
+            && isCollegePrincipal(existing().collegeId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'sysadminNotes', 'resolvedByEmail', 'resolvedAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(requestId) && isSysAdmin();
+    }
+  }
+}
